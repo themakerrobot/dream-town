@@ -96,6 +96,17 @@ function windows(g: THREE.Object3D, cx: number, fz: number, width: number, cols:
     }
   }
 }
+/** 옆벽 창문 — 양쪽 벽(폭 w, 깊이 d, 앞면 z = fz)에 두 칸씩 */
+function sideWindows(g: THREE.Object3D, cx: number, fz: number, w: number, d: number, rows: number, y0: number, floorH: number) {
+  const h = floorH * 0.45;
+  for (const s of [-1, 1]) for (let r = 0; r < rows; r++) for (const k of [0.3, 0.7]) {
+    const x = cx + s * (w / 2), y = y0 + r * floorH + floorH * 0.3, z = fz - d * k;
+    box(g, 0.05, h + 0.12, 0.62, mat('#fbf8f0'), x + s * 0.005, y - 0.06, z, false);
+    box(g, 0.06, h, 0.5, WINDOW, x + s * 0.02, y, z, false);
+    box(g, 0.07, h, 0.035, mat('#fbf8f0'), x + s * 0.025, y, z, false);
+    box(g, 0.14, 0.06, 0.7, mat('#d8d0c0'), x + s * 0.05, y - 0.1, z, false);
+  }
+}
 const door = (g: THREE.Object3D, cx: number, fz: number, w = 0.7, h = 1.05, color = '#6a4428') => {
   box(g, w + 0.14, h + 0.08, 0.06, mat('#3a2a20'), cx, 0, fz + 0.01, false);
   box(g, w, h, 0.08, mat(color), cx, 0, fz + 0.03, false);
@@ -260,11 +271,27 @@ function tree(g: THREE.Object3D, x: number, z: number, season: Season, r: () => 
   g.add(t);
 }
 
+/** 분수 물방울 수 */
+const JET = 36;
+const JET_AT = new THREE.Matrix4();
+function spray(jet: THREE.InstancedMesh, t: number) {
+  for (let i = 0; i < JET; i++) {
+    /* 사방으로 솟았다가 포물선으로 떨어진다 */
+    const k = (t * 0.9 + i * 0.618) % 1;
+    const a = (i % 12) * (Math.PI / 6) + Math.floor(i / 12) * 0.26;
+    const out = 0.1 + k * (i % 3 === 0 ? 0.35 : 0.62);
+    const s = 0.11 * (1 - k * 0.45);
+    jet.setMatrixAt(i, JET_AT.makeScale(s, s, s).setPosition(Math.cos(a) * out, k * 3.0 - k * k * 3.4, Math.sin(a) * out));
+  }
+  jet.instanceMatrix.needsUpdate = true;
+}
+
 /* ── 장소 건물 ── */
 interface Spot { cx: number; fz: number; lot: Lot; color: string }
 
 const BUILD: Record<PlaceId, (g: THREE.Group, s: Spot, season: Season, r: () => number) => void> = {
   room(g, { cx, fz, color }, season) {
+    sideWindows(g, cx, fz, 4.2, 2.8, 1, 0.2, 1.5);
     box(g, 4.2, 1.9, 2.8, mat('#f3e3c3'), cx, 0, fz - 1.4);
     gable(g, 4.6, 1.2, 3.3, shade(color, 0.85), cx, 1.9, fz - 1.4);
     const ch = box(g, 0.4, 1.0, 0.4, mat('#a05a3a'), cx + 1.3, 2.2, fz - 1.9);
@@ -277,6 +304,7 @@ const BUILD: Record<PlaceId, (g: THREE.Group, s: Spot, season: Season, r: () => 
     box(g, 1.1, 0.06, 0.06, mat('#e8d0a8'), cx - 1.9, 0.24, fz + 0.35, false);
   },
   kitchen(g, { cx, fz, color }) {
+    sideWindows(g, cx, fz, 4.0, 2.6, 1, 0.2, 1.5);
     box(g, 4.0, 1.8, 2.6, mat('#fff0c8'), cx, 0, fz - 1.3);
     gable(g, 4.4, 1.1, 3.1, shade(color, 0.9), cx, 1.8, fz - 1.3);
     box(g, 0.45, 1.2, 0.45, mat('#c8c0b8'), cx - 1.2, 2.0, fz - 1.7).userData.chimney = true;
@@ -286,6 +314,7 @@ const BUILD: Record<PlaceId, (g: THREE.Group, s: Spot, season: Season, r: () => 
     door(g, cx - 0.2, fz, 0.7, 1.05, '#9a5a30');
   },
   lang(g, { cx, fz, color }) {
+    sideWindows(g, cx, fz, 4.4, 2.8, 2, 0.2, 1.3);
     box(g, 4.4, 2.9, 2.8, mat('#f6f2ea'), cx, 0, fz - 1.4);
     flatRoof(g, 4.6, 3.0, color, cx, 2.9, fz - 1.4, [['ac', -1.6, -0.8], ['vent', 1.7, -0.9], ['plant', 1.4, 0.9]]);
     windows(g, cx, fz, 4.0, 4, 2, 0.2, 1.3, (c, rr) => rr === 0 && (c === 1 || c === 2));
@@ -295,6 +324,7 @@ const BUILD: Record<PlaceId, (g: THREE.Group, s: Spot, season: Season, r: () => 
     ['#e0505a', '#f0b43c', '#5b8def'].forEach((c, i) => box(g, 0.55, 0.55, 0.55, mat(c), cx - 0.75 + i * 0.75, 3.15, fz - 1.4).rotation.y = (i - 1) * 0.25);
   },
   classroom(g, { cx, fz, color }) {
+    sideWindows(g, cx, fz, 5.2, 2.8, 2, 0.15, 1.25);
     box(g, 5.2, 2.6, 2.8, mat('#f0e6d6'), cx, 0, fz - 1.4);
     flatRoof(g, 5.4, 3.0, color, cx, 2.6, fz - 1.4, [['solar', -1.75, -0.3], ['ac', 1.9, -0.7], ['ac', 1.15, -0.7], ['plant', 1.8, 0.7]]);
     windows(g, cx, fz, 4.8, 6, 2, 0.15, 1.25, (c, rr) => rr === 0 && (c === 2 || c === 3));
@@ -334,6 +364,7 @@ const BUILD: Record<PlaceId, (g: THREE.Group, s: Spot, season: Season, r: () => 
     for (let i = 0; i < 3; i++) box(g, w - 1.2, 0.18 * (i + 1), 0.3, mat(i % 2 ? '#5b8def' : '#7aa4f4'), cx, 0, cz - d / 2 - 0.05 - i * 0.3);
   },
   club(g, { cx, fz, color }) {
+    sideWindows(g, cx, fz, 4.0, 2.6, 1, 0.25, 1.5);
     box(g, 4.0, 2.0, 2.6, mat('#f4dce8'), cx, 0, fz - 1.3);
     flatRoof(g, 4.2, 2.8, color, cx, 2.0, fz - 1.3, [['ac', -1.4, -0.85], ['vent', 0.2, -0.9], ['plant', -0.2, 0.9]]);
     windows(g, cx, fz, 3.6, 3, 1, 0.25, 1.5, (c) => c === 1);
@@ -347,6 +378,7 @@ const BUILD: Record<PlaceId, (g: THREE.Group, s: Spot, season: Season, r: () => 
     put(g, UNIT_BOX, mat('#f0b43c'), 0.9, 0.25, 0.25, cx - 1.0, 2.36, fz - 1.3).rotation.z = 0.5;
   },
   counsel(g, { cx, fz, color }) {
+    sideWindows(g, cx, fz, 4.0, 2.6, 1, 0.35, 1.6);
     box(g, 4.0, 2.4, 2.6, mat('#e4f2fa'), cx, 0, fz - 1.3);
     put(g, UNIT_CONE4, mat(shade(color, 0.8)), 4.4 * Math.SQRT1_2 * 1.42, 1.1, 3.0 * 1.0, cx, 2.4 + 0.55, fz - 1.3);
     windows(g, cx, fz, 3.6, 3, 1, 0.35, 1.6, (c) => c === 1);
@@ -358,6 +390,7 @@ const BUILD: Record<PlaceId, (g: THREE.Group, s: Spot, season: Season, r: () => 
     nd.rotation.y = 0;
   },
   library(g, { cx, fz, color }) {
+    sideWindows(g, cx, fz - 0.8, 4.0, 2.2, 1, 0.55, 1.6);
     box(g, 4.6, 0.18, 3.2, mat('#d8d0c0'), cx, 0, fz - 1.4);
     box(g, 4.4, 0.18, 3.0, mat('#e4dccc'), cx, 0.18, fz - 1.45);
     box(g, 4.0, 2.2, 2.2, mat('#eee6d6'), cx, 0.36, fz - 1.9);
@@ -378,7 +411,15 @@ const BUILD: Record<PlaceId, (g: THREE.Group, s: Spot, season: Season, r: () => 
     const pond = cyl(g, 0.9, 0.07, mat(season === '겨울' ? '#cfe6f2' : '#4aa0d8'), cx - 0.6, 0.03, cz - 0.2);
     pond.scale.set(2.0, 0.07, 1.4);
     cyl(g, 0.18, 0.4, mat('#d8d4cc'), cx - 0.6, 0.05, cz - 0.2);
-    ball(g, 0.16, mat('#bfe6ff'), cx - 0.6, 0.55, cz - 0.2).userData.fountain = true;
+    cyl(g, 0.34, 0.08, mat('#d8d4cc'), cx - 0.6, 0.42, cz - 0.2);
+    if (season === '겨울') put(g, UNIT_CONE8, mat('#e4f4ff'), 0.3, 0.5, 0.3, cx - 0.6, 0.74, cz - 0.2); // 얼어붙은 분수
+    else {
+      const jet = new THREE.InstancedMesh(UNIT_SPHERE, mat('#d4f0ff'), JET);
+      jet.position.set(cx - 0.6, 0.5, cz - 0.2);
+      jet.frustumCulled = false;
+      jet.userData.fountain = true;
+      g.add(jet);
+    }
     /* 길 */
     box(g, 0.6, 0.075, d * 0.6, mat('#e8d8b0'), cx + 1.2, 0.02, cz + d * 0.2, false);
     /* 벤치 */
@@ -410,6 +451,7 @@ const BUILD: Record<PlaceId, (g: THREE.Group, s: Spot, season: Season, r: () => 
     box(g, 5.0, 1.4, 0.8, mat('#d8c8a8'), cx, 0, fz - 3.2);
   },
   welfare(g, { cx, fz, color }) {
+    sideWindows(g, cx, fz - 0.1, 4.4, 2.6, 2, 0.2, 1.25);
     box(g, 4.4, 2.7, 2.6, mat('#e6f6f0'), cx, 0, fz - 1.4);
     flatRoof(g, 4.6, 2.8, color, cx, 2.7, fz - 1.4, [['plant', -1.5, 0.75], ['plant', 1.5, 0.75], ['solar', -1.35, -0.4], ['hatch', 1.5, -0.6]]);
     windows(g, cx, fz - 0.1, 4.0, 4, 2, 0.2, 1.25, (c, rr) => rr === 0 && (c === 1 || c === 2));
@@ -427,6 +469,7 @@ const BUILD: Record<PlaceId, (g: THREE.Group, s: Spot, season: Season, r: () => 
     g.add(heart);
   },
   academy(g, { cx, fz, color }) {
+    sideWindows(g, cx, fz, 4.0, 2.8, 3, 1.2, 1.05);
     box(g, 4.0, 4.4, 2.8, mat('#d8d0f0'), cx, 0, fz - 1.4);
     flatRoof(g, 4.2, 3.0, color, cx, 4.4, fz - 1.4, [['ac', 0.4, -0.9], ['ac', 1.2, -0.9], ['vent', 0.4, -0.1]]);
     windows(g, cx, fz, 3.6, 4, 3, 1.2, 1.05);
@@ -437,6 +480,7 @@ const BUILD: Record<PlaceId, (g: THREE.Group, s: Spot, season: Season, r: () => 
     box(g, 0.8, 0.5, 0.8, mat('#b8b0d0'), cx - 1.1, 4.6, fz - 2.0);
   },
   maker(g, { cx, fz, color }) {
+    sideWindows(g, cx, fz, 4.4, 2.8, 1, 0.3, 1.3);
     box(g, 4.4, 1.8, 2.8, mat('#d6eaf0'), cx, 0, fz - 1.4);
     for (let i = 0; i < 3; i++) prism(g, 1.47, 0.8, 2.9, mat(shade(color, 0.85)), cx - 1.47 + i * 1.47, 1.8, fz - 1.4, true).scale.set(2.9, 0.8, 1.47);
     windows(g, cx, fz, 4.0, 4, 1, 0.3, 1.3, (c) => c === 1 || c === 2);
@@ -451,6 +495,7 @@ const BUILD: Record<PlaceId, (g: THREE.Group, s: Spot, season: Season, r: () => 
     box(g, 0.35, 1.2, 0.35, mat('#9aa4ac'), cx - 1.7, 1.8, fz - 2.3).userData.chimney = true;
   },
   media(g, { cx, fz, color }) {
+    sideWindows(g, cx, fz, 4.2, 2.8, 2, 0.3, 1.25);
     box(g, 4.2, 2.9, 2.8, mat('#f2eeee'), cx, 0, fz - 1.4);
     flatRoof(g, 4.4, 3.0, color, cx, 2.9, fz - 1.4, [['ac', -0.5, -0.95], ['ac', 0.3, -0.95], ['hatch', -0.4, 0.5]]);
     box(g, 2.6, 1.3, 0.1, mat('#2a2a30'), cx - 0.4, 1.35, fz + 0.03);
@@ -465,6 +510,7 @@ const BUILD: Record<PlaceId, (g: THREE.Group, s: Spot, season: Season, r: () => 
     ball(g, 0.08, mat('#e0505a'), cx - 1.4, 4.55, fz - 1.8).userData.blink = true;
   },
   parttime(g, { cx, fz, color }) {
+    sideWindows(g, cx, fz, 4.4, 2.6, 1, 0.2, 1.5);
     box(g, 4.4, 2.0, 2.6, mat('#f4f0e6'), cx, 0, fz - 1.3);
     flatRoof(g, 4.6, 2.8, color, cx, 2.0, fz - 1.3, [['solar', -1.4, -0.3], ['ac', 0.6, -0.8], ['ac', 1.5, -0.8], ['vent', 1.6, 0.3]]);
     box(g, 3.4, 1.25, 0.06, WINDOW, cx - 0.4, 0.2, fz + 0.02, false);
@@ -495,6 +541,7 @@ function construction(g: THREE.Group, spot: Spot, id: PlaceId, season: Season, r
     const m = c as THREE.Mesh;
     c.userData = {};
     if (!m.isMesh) return;
+    if ((m as unknown as THREE.InstancedMesh).isInstancedMesh) { small.push(m); return; }
     m.geometry.computeBoundingBox();
     m.geometry.boundingBox!.getSize(size).multiply(m.scale);
     if ([size.x, size.y, size.z].filter((k) => k > 0.3).length < 2) { small.push(m); return; }
@@ -1069,7 +1116,7 @@ export function animateTown(town: Town, t: number) {
     if (u.spin) a.rotation.y = t * 1.2;
     else if (u.gear) a.rotation.z = t * 1.5;
     else if (u.dish) a.rotation.z = Math.sin(t * 0.5) * 0.4;
-    else if (u.fountain) a.scale.setScalar(0.32 + Math.abs(Math.sin(t * 3)) * 0.12);
+    else if (u.fountain) spray(a as THREE.InstancedMesh, t);
     else if (u.blink) a.visible = Math.floor(t * 1.5) % 2 === 0;
     else if (u.bob !== undefined) a.position.y = 0.72 + Math.sin(t * 2 + u.bob) * 0.06;
     else if (u.shine) a.rotation.y = t * 0.8;

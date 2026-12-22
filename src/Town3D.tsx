@@ -12,6 +12,7 @@ import type { WorldEffect } from './WorldView';
 import {
   BULB, HALO, POOL, Person, SCREEN, Town, WINDOW, animateTown, buildTown, disposeTown, makePerson, shapeTexture, skyTexture, tileCenter,
 } from './town3d/build';
+import { Birds, makeBirds } from './town3d/birds';
 import { MOODS, rainy } from './town3d/light';
 import { carPos, drive } from './town3d/traffic';
 import { Weather, WeatherKind, makeWeather } from './town3d/weather';
@@ -55,6 +56,8 @@ type Phase =
 
 /** 가까이 · 보통 · 넓게 · 더 넓게 */
 const ZOOMS = [0.72, 1, 1.5, 2.1];
+const MIN_ZOOM = ZOOMS[0];
+const MAX_ZOOM = ZOOMS[ZOOMS.length - 1];
 
 /** 거리를 오가는 마을 사람들 */
 const FOLK = [
@@ -131,6 +134,8 @@ export default function Town3D(p: Town3DProps) {
   const distRefs = useRef<Record<string, HTMLSpanElement | null>>({});
   const hour = useHour();
   const sky: Sky = skyOf(hour);
+  const night = useRef(false);
+  night.current = sky === 'night';
   const openKey = p.open.join(',');
   const openSet = useMemo(() => new Set(p.open), [openKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -141,7 +146,7 @@ export default function Town3D(p: Town3DProps) {
   const stage = useRef<{
     renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera;
     sun: THREE.DirectionalLight; hemi: THREE.HemisphereLight; town: Town | null;
-    kid: Person | null; friends: Map<FriendId, Person>; fx: Fx[]; weather: Weather | null; folk: Folk[]; lantern: THREE.PointLight; cloud: THREE.Sprite; marker: THREE.Group;
+    kid: Person | null; friends: Map<FriendId, Person>; fx: Fx[]; weather: Weather | null; folk: Folk[]; birds: Birds; lantern: THREE.PointLight; cloud: THREE.Sprite; marker: THREE.Group;
   } | null>(null);
   const [ready, setReady] = useState(false);
 
@@ -151,10 +156,12 @@ export default function Town3D(p: Town3DProps) {
     from: null, key: '', t: 1, pos: new THREE.Vector3(), tgt: new THREE.Vector3(),
   });
   const hover = useRef<PlaceId | null>(null);
+  /* 확대 — 버튼은 단계로, 두 손가락(또는 트랙패드)은 이어서 */
   const [zoom, setZoom] = useState(1);
   const zoomTo = useRef(1);
-  zoomTo.current = ZOOMS[zoom];
   const zoomNow = useRef(1);
+  const pinching = useRef(false);
+  const applyZoom = (v: number) => { zoomTo.current = THREE.MathUtils.clamp(v, MIN_ZOOM, MAX_ZOOM); setZoom(zoomTo.current); };
   const emerged = useRef(false);
   /* 손으로 끌어 둘러보기 */
   const pan = useRef(new THREE.Vector3());
@@ -193,6 +200,8 @@ export default function Town3D(p: Town3DProps) {
     sun.shadow.normalBias = 0.045;
     scene.add(sun);
     scene.add(sun.target);
+    const birds = makeBirds();
+    scene.add(birds.obj);
     /* 어두울 때 아이 얼굴과 둘레를 비추는 등불 */
     const lantern = new THREE.PointLight('#ffd9a0', 0, 8, 1.4);
     scene.add(lantern);
@@ -210,12 +219,13 @@ export default function Town3D(p: Town3DProps) {
     const cloud = new THREE.Sprite(new THREE.SpriteMaterial({ map: shapeTexture('cloud'), transparent: true, depthWrite: false }));
     cloud.visible = false;
     scene.add(cloud);
-    stage.current = { renderer, scene, camera, sun, hemi, town: null, kid: null, friends: new Map(), fx: [], weather: null, folk: [], lantern, cloud, marker };
+    stage.current = { renderer, scene, camera, sun, hemi, town: null, kid: null, friends: new Map(), fx: [], weather: null, folk: [], birds, lantern, cloud, marker };
     setReady(true);
     return () => {
       const s = stage.current;
       if (s?.town) disposeTown(s.town.root);
       s?.weather?.dispose();
+      s?.birds.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       stage.current = null;
@@ -565,6 +575,8 @@ export default function Town3D(p: Town3DProps) {
         else { car.obj.position.set(car.lane, 0, at); car.obj.rotation.y = car.dir > 0 ? -Math.PI / 2 : Math.PI / 2; }
       }
       animateTown(town, calm ? 1.7 : t);
+      s.birds.obj.visible = !focusPlace && !o.rain && !night.current && !calm;
+      if (s.birds.obj.visible) s.birds.update(t);
       /* 눌러 볼 수 있는 건물 — 마우스를 올리면 살짝 커진다.
          장소 화면에서는 카메라와 그 건물 사이(앞 구역)의 건물을 잠시 치운다 */
       for (const pl of PLACES) {
@@ -649,15 +661,62 @@ export default function Town3D(p: Town3DProps) {
   const interactive = !!p.onPlace && !p.focus;
   const [pointer, setPointer] = useState(false);
 
+  /* 두 손가락 벌리기·오므리기 — 브라우저가 화면을 밀지 않게 직접 받는다 */
+  useEffect(() => {
+    const cv = canvasRef.current;
+    if (!cv || !interactive) return;
+    let d0 = 0;
+    let z0 = 1;
+    const span = (e: TouchEvent) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    const start = (e: TouchEvent) => {
+      if (e.touches.length !== 2) return;
+      e.preventDefault();
+      pinching.current = true;
+      drag.current = null;
+      d0 = Math.max(1, span(e));
+      z0 = zoomTo.current;
+    };
+    const move = (e: TouchEvent) => {
+      if (!pinching.current || e.touches.length !== 2) return;
+      e.preventDefault();
+      zoomTo.current = THREE.MathUtils.clamp((z0 * d0) / Math.max(1, span(e)), MIN_ZOOM, MAX_ZOOM);
+    };
+    const end = (e: TouchEvent) => {
+      if (!pinching.current || e.touches.length >= 2) return;
+      pinching.current = false;
+      setZoom(zoomTo.current);
+    };
+    const wheel = (e: WheelEvent) => {
+      if (!e.ctrlKey) return; // 그냥 굴리면 화면이 움직인다
+      e.preventDefault();
+      applyZoom(zoomTo.current * Math.exp(e.deltaY * 0.01));
+    };
+    cv.addEventListener('touchstart', start, { passive: false });
+    cv.addEventListener('touchmove', move, { passive: false });
+    cv.addEventListener('touchend', end);
+    cv.addEventListener('touchcancel', end);
+    cv.addEventListener('wheel', wheel, { passive: false });
+    return () => {
+      pinching.current = false;
+      cv.removeEventListener('touchstart', start);
+      cv.removeEventListener('touchmove', move);
+      cv.removeEventListener('touchend', end);
+      cv.removeEventListener('touchcancel', end);
+      cv.removeEventListener('wheel', wheel);
+    };
+  }, [interactive]);
+
   return (
     <div className={`gu-town-map gu-town3d ${p.focus ? 'focus' : ''}`} ref={boxRef}>
       <canvas ref={canvasRef} className={`gu-town3d-canvas ${pointer ? 'tappable' : ''}`}
         role="img" aria-label={`3D 마을 — ${p.season}, ${sky === 'night' ? '밤' : sky === 'dusk' ? '저녁' : '낮'}`}
         onPointerDown={interactive ? (e) => {
+          if (!e.isPrimary) return;
           drag.current = { x: e.clientX, y: e.clientY, px: pan.current.x, pz: pan.current.z, moved: false };
           dragged.current = false;
         } : undefined}
         onPointerMove={interactive ? (e) => {
+          if (pinching.current || !e.isPrimary) return;
           const d = drag.current;
           if (d && (e.buttons & 1 || e.pointerType !== 'mouse')) {
             const dx = e.clientX - d.x;
@@ -702,8 +761,8 @@ export default function Town3D(p: Town3DProps) {
       ))}
       {interactive && (
         <div className="gu-zoom3d">
-          <button type="button" aria-label="가까이 보기" disabled={zoom === 0} onClick={() => setZoom((z) => Math.max(0, z - 1))}>＋</button>
-          <button type="button" aria-label="넓게 보기" disabled={zoom === ZOOMS.length - 1} onClick={() => setZoom((z) => Math.min(ZOOMS.length - 1, z + 1))}>－</button>
+          <button type="button" aria-label="가까이 보기" disabled={zoom <= MIN_ZOOM + 0.01} onClick={() => applyZoom([...ZOOMS].reverse().find((z) => z < zoom - 0.05) ?? MIN_ZOOM)}>＋</button>
+          <button type="button" aria-label="넓게 보기" disabled={zoom >= MAX_ZOOM - 0.01} onClick={() => applyZoom(ZOOMS.find((z) => z > zoom + 0.05) ?? MAX_ZOOM)}>－</button>
         </div>
       )}
     </div>
