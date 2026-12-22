@@ -4,14 +4,18 @@ import type { Expression } from './engine';
 import { FRIENDS } from './friends';
 import { DISTRICTS, HAIR_COLORS, PLACES } from './data';
 import { gradeLabel } from './calendar';
-import { skyOf, type Sky } from './render';
+import { skyColors, skyOf, type Sky } from './render';
 import { buildTown as layoutTown, findPath } from './towntop';
 import { FieldKey, FriendId, Look, PlaceId, Stage } from './types';
 import type { Season } from './world';
 import type { WorldEffect } from './WorldView';
 import {
-  BULB, HALO, POOL, Person, SCREEN, Town, WINDOW, animateTown, buildTown, disposeTown, makePerson, shapeTexture, skyTexture, tileCenter,
+  HALO, POOL, Town, animateTown, buildTown, disposeTown, shapeTexture, skyTexture, tileCenter,
 } from './town3d/build';
+import { GRASS, prepareFoliage } from './town3d/foliage';
+import { BULB, SCREEN, WINDOW, prepareMaterials } from './town3d/kit';
+import { Person, makePerson } from './town3d/person';
+import { reflection } from './town3d/surface';
 import { Dog, Scene, makeDog, makeScene, poseOf, relax } from './town3d/act';
 import { Birds, makeBirds } from './town3d/birds';
 import { MOODS, rainy } from './town3d/light';
@@ -149,7 +153,7 @@ export default function Town3D(p: Town3DProps) {
   const stage = useRef<{
     renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera;
     sun: THREE.DirectionalLight; hemi: THREE.HemisphereLight; town: Town | null;
-    kid: Person | null; friends: Map<FriendId, Person>; fx: Fx[]; weather: Weather | null; folk: Folk[]; birds: Birds; acting: Scene | null; lantern: THREE.PointLight; cloud: THREE.Sprite; marker: THREE.Group;
+    kid: Person | null; friends: Map<FriendId, Person>; fx: Fx[]; weather: Weather | null; folk: Folk[]; birds: Birds; acting: Scene | null; lantern: THREE.PointLight; cloud: THREE.Sprite; marker: THREE.Group; mirror: THREE.WebGLRenderTarget | null;
   } | null>(null);
   const [ready, setReady] = useState(false);
 
@@ -187,8 +191,10 @@ export default function Town3D(p: Town3DProps) {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.NeutralToneMapping;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1;
+    prepareMaterials();
+    prepareFoliage();
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 400);
     const hemi = new THREE.HemisphereLight('#dfefff', '#5a6a4a', 1.4);
@@ -222,13 +228,14 @@ export default function Town3D(p: Town3DProps) {
     const cloud = new THREE.Sprite(new THREE.SpriteMaterial({ map: shapeTexture('cloud'), transparent: true, depthWrite: false }));
     cloud.visible = false;
     scene.add(cloud);
-    stage.current = { renderer, scene, camera, sun, hemi, town: null, kid: null, friends: new Map(), fx: [], weather: null, folk: [], birds, acting: null, lantern, cloud, marker };
+    stage.current = { renderer, scene, camera, sun, hemi, town: null, kid: null, friends: new Map(), fx: [], weather: null, folk: [], birds, acting: null, lantern, cloud, marker, mirror: null };
     setReady(true);
     return () => {
       const s = stage.current;
       if (s?.town) disposeTown(s.town.root);
       s?.weather?.dispose();
       s?.birds.dispose();
+      s?.mirror?.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       stage.current = null;
@@ -253,6 +260,16 @@ export default function Town3D(p: Town3DProps) {
     const old = s.scene.background as THREE.Texture | null;
     s.scene.background = skyTexture(sky, p.season);
     old?.dispose?.();
+    /* 유리와 차체에 비칠 하늘 */
+    const [top, bottom] = skyColors(sky, p.season);
+    const pano = reflection(top, bottom, GRASS[p.season], sky === 'night' ? 0.1 : 1);
+    const maker = new THREE.PMREMGenerator(s.renderer);
+    s.mirror?.dispose();
+    s.mirror = maker.fromEquirectangular(pano);
+    s.scene.environment = s.mirror.texture;
+    s.scene.environmentIntensity = sky === 'night' ? 0.7 : 0.9;
+    maker.dispose();
+    pano.dispose();
     const m = p.rain ? rainy(MOODS[sky]) : MOODS[sky];
     s.hemi.color.set(m.hemi[0]);
     s.hemi.groundColor.set(m.hemi[1]);
@@ -303,9 +320,9 @@ export default function Town3D(p: Town3DProps) {
     const s = stage.current;
     if (!s) return;
     s.folk = FOLK.map((o, i) => {
-      const who = makePerson({ ...o, stage: 2, expr: i % 2 ? 'normal' : 'happy' });
+      const who = makePerson({ ...o, adult: true, stage: 2, expr: i % 2 ? 'normal' : 'happy' });
       s.scene.add(who.g);
-      const dog = i % 2 ? null : makeDog(i ? '#f4ece0' : '#c88a4a');
+      const dog = i % 2 ? null : makeDog(i ? '#ddd2c0' : '#b07c48');
       if (dog) s.scene.add(dog.g);
       return { who, dog, row: i, x: -6 + ((i * 7.3) % 18), dir: i % 2 ? 1 : -1, speed: 0.75 + i * 0.12, rest: 0 };
     });
@@ -440,11 +457,14 @@ export default function Town3D(p: Town3DProps) {
     let t = 0;
     /* 버거운 기기에서는 해상도를 한 단계씩 낮춘다 */
     let slow = 0;
+    let tick = 0;
     const pace = (ms: number) => {
       slow = ms > 42 && ms < 400 ? slow + 1 : Math.max(0, slow - 2);
       const now = s.renderer.getPixelRatio();
-      if (slow < 45 || now <= 1) return;
+      if (slow < 45) return;
       slow = 0;
+      /* 해상도를 다 낮췄는데도 버거우면 그림자는 다섯 프레임에 한 번만 다시 그린다 */
+      if (now <= 1) { s.renderer.shadowMap.autoUpdate = false; return; }
       s.renderer.setPixelRatio(Math.max(1, now * 0.75));
     };
     const calm = reduceMotion();
@@ -456,6 +476,8 @@ export default function Town3D(p: Town3DProps) {
       const gap = now - last;
       const dt = Math.min(0.1, gap / 1000);
       last = now;
+      tick += 1;
+      if (!s.renderer.shadowMap.autoUpdate && tick % 5 === 0) s.renderer.shadowMap.needsUpdate = true;
       /* 걷는 중이면 화면 밖이어도 끝까지 간다(도착해야 다음 화면이 열린다) */
       if (!seen && phase.current.k !== 'walk' && phase.current.k !== 'arrive') return;
       if (seen) pace(gap);

@@ -35,8 +35,8 @@ export interface Mood {
 
 export const MOODS: Record<Sky, Mood> = {
   day: { hemi: ['#e6f2ff', '#8a9a70', 1.7], sun: ['#fff4dc', 2.7], from: [16, 22, 12], fog: '#cfe4f0', window: 0, bulb: 0.15, screen: 0.6, pool: 0, lantern: 0 },
-  dusk: { hemi: ['#ffd9cc', '#7a6a80', 1.6], sun: ['#ffb27a', 2.1], from: [-20, 15, 13], fog: '#d8a49a', window: 0.55, bulb: 1.2, screen: 0.9, pool: 0.35, lantern: 1.5 },
-  night: { hemi: ['#9fb2f0', '#4a5078', 1.55], sun: ['#b4c6ff', 0.95], from: [14, 24, 12], fog: '#2a3560', window: 1.0, bulb: 1.8, screen: 1.2, pool: 0.8, lantern: 7 },
+  dusk: { hemi: ['#ffd9cc', '#7a6a80', 1.6], sun: ['#ffb27a', 2.1], from: [-20, 15, 13], fog: '#d8a49a', window: 0.7, bulb: 1.2, screen: 0.9, pool: 0.35, lantern: 1.5 },
+  night: { hemi: ['#9fb2f0', '#4a5078', 1.55], sun: ['#b4c6ff', 0.95], from: [14, 24, 12], fog: '#2a3560', window: 1.5, bulb: 1.8, screen: 1.2, pool: 0.8, lantern: 7 },
 };
 
 /** 비 오는 날 — 해가 약해지고 뿌옇다 */

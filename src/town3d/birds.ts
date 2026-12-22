@@ -11,12 +11,12 @@ const FLOCK = [
 
 export function makeBirds(): Birds {
   const obj = markLive(new THREE.Group());
-  const bodyGeo = new THREE.ConeGeometry(0.09, 0.5, 5).rotateX(Math.PI / 2);
+  const bodyGeo = new THREE.ConeGeometry(0.08, 0.5, 12).rotateX(Math.PI / 2);
   /* 날개 — 뿌리가 원점인 세모 */
   const wingGeo = new THREE.BufferGeometry();
   wingGeo.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.13, 0.5, 0, -0.08, 0, 0, -0.14], 3));
   wingGeo.computeVertexNormals();
-  const bodyMat = new THREE.MeshLambertMaterial({ color: '#ffffff', flatShading: true });
+  const bodyMat = new THREE.MeshLambertMaterial({ color: '#f2f0ea' });
   const wingMat = new THREE.MeshLambertMaterial({ color: '#dfe6f0', side: THREE.DoubleSide });
   const bodies = new THREE.InstancedMesh(bodyGeo, bodyMat, FLOCK.length);
   const wings = new THREE.InstancedMesh(wingGeo, wingMat, FLOCK.length * 2);

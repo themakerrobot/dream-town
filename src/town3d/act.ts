@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { bake, markLive } from './bake';
-import { SCREEN, ball, box, cone, cyl, mat, type Person } from './build';
+import { SCREEN, UNIT_DOME, ball, cone, cyl, limb, mat, put, rbox as box } from './kit';
+import type { Person } from './person';
 
 /**
  * 활동 연기 — 장소 앞에서 고른 활동에 맞는 소품을 놓고 아이가 그 일을 한다.
@@ -80,28 +81,35 @@ function rise(g: THREE.Object3D, kind: Bit, n: number, at: [number, number, numb
 
 /* ── 강아지 ── */
 export interface Dog { g: THREE.Group; trot: (t: number, going: boolean) => void }
-export function makeDog(color = '#d8a060'): Dog {
+export function makeDog(color = '#b98a58'): Dog {
   const g = new THREE.Group();
-  const fur = mat(color);
-  box(g, 0.17, 0.17, 0.36, fur, 0, 0.16, 0);
-  box(g, 0.18, 0.18, 0.18, fur, 0, 0.27, 0.23);
-  box(g, 0.1, 0.08, 0.1, mat('#fff4e4'), 0, 0.28, 0.35, false);
-  box(g, 0.05, 0.04, 0.03, mat('#2a2230'), 0, 0.33, 0.4, false);
+  const fur = mat(color, 'hair'), pale = mat('#efe4d2', 'hair'), ink = mat('#231c1a');
+  ball(g, 0.1, fur, 0, 0.235, 0, true).scale.set(0.17, 0.17, 0.38);
+  ball(g, 0.09, pale, 0, 0.225, 0.12).scale.set(0.15, 0.17, 0.16);
+  limb(g, fur, [0, 0.35, 0.2], [0, 0.26, 0.13], 0.05, 0.065);
+  ball(g, 0.085, fur, 0, 0.37, 0.22, true).scale.set(0.16, 0.155, 0.17);
+  ball(g, 0.05, pale, 0, 0.345, 0.3).scale.set(0.085, 0.075, 0.13);
+  ball(g, 0.018, ink, 0, 0.36, 0.362);
   for (const s of [-1, 1]) {
-    box(g, 0.05, 0.12, 0.08, mat('#8a5a30'), s * 0.1, 0.33, 0.2, false);
-    box(g, 0.03, 0.03, 0.02, mat('#2a2230'), s * 0.05, 0.38, 0.32, false);
+    const ear = ball(g, 0.04, mat('#7d5834', 'hair'), s * 0.075, 0.385, 0.2);
+    ear.scale.set(0.035, 0.12, 0.075);
+    ear.rotation.z = s * 0.35;
+    ball(g, 0.013, ink, s * 0.042, 0.395, 0.292);
   }
-  box(g, 0.19, 0.04, 0.1, mat('#e0483c'), 0, 0.27, 0.13, false);
-  const legs = [[-0.06, 0.13], [0.06, -0.13], [0.06, 0.13], [-0.06, -0.13]].map(([x, z]) => {
+  const collar = cyl(g, 0.066, 0.025, mat('#a83a34'), 0, 0, 0.165);
+  collar.position.y = 0.3;
+  collar.rotation.x = 0.65;
+  const legs = [[-0.052, 0.12], [0.052, -0.12], [0.052, 0.12], [-0.052, -0.12]].map(([x, z]) => {
     const l = new THREE.Group();
-    l.position.set(x, 0.17, z);
-    box(l, 0.05, 0.17, 0.05, fur, 0, -0.17, 0);
+    l.position.set(x, 0.2, z);
+    limb(l, fur, [0, 0, 0], [0, -0.165, 0], 0.035, 0.02);
+    ball(l, 0.025, pale, 0, -0.182, 0.012).scale.set(0.045, 0.035, 0.06);
     g.add(markLive(bake(l)));
     return l;
   });
   const tail = new THREE.Group();
-  tail.position.set(0, 0.3, -0.18);
-  box(tail, 0.05, 0.2, 0.05, fur, 0, 0, 0);
+  tail.position.set(0, 0.28, -0.17);
+  limb(tail, fur, [0, 0.17, -0.03], [0, 0, 0], 0.014, 0.026);
   g.add(markLive(bake(tail)));
   bake(g);
   return {
@@ -119,15 +127,18 @@ const reach = (p: Person, l: number, r = l, inward = 0.35) => {
   p.arms[0].rotation.set(-l, 0, inward);
   p.arms[1].rotation.set(-r, 0, -inward);
 };
+/** 지금 손이 있는 자리 — 손에 쥔 소품을 붙일 때 쓴다 */
+const HAND = [new THREE.Vector3(), new THREE.Vector3()];
+const grip = (p: Person, i: 0 | 1) => HAND[i].set((i ? 1 : -1) * 0.052, -0.31, 0).applyEuler(p.arms[i].rotation).add(p.arms[i].position).add(p.body.position);
 const live = (g: THREE.Object3D, make: (o: THREE.Group) => void) => {
   const o = new THREE.Group();
   make(o);
   g.add(markLive(bake(o)));
   return o;
 };
-function desk(g: THREE.Object3D, color = '#c89058', w = 1.0) {
-  box(g, w, 0.05, 0.42, mat(color), 0, 0.42, 0.44);
-  for (const x of [-1, 1]) for (const z of [0.28, 0.6]) box(g, 0.05, 0.42, 0.05, mat('#8a6238'), x * (w / 2 - 0.05), 0, z);
+function desk(g: THREE.Object3D, color = '#b08458', w = 1.0) {
+  box(g, w, 0.05, 0.42, mat(color, 'wood'), 0, 0.42, 0.44);
+  for (const x of [-1, 1]) for (const z of [0.28, 0.6]) box(g, 0.05, 0.42, 0.05, mat('#75583c', 'wood'), x * (w / 2 - 0.05), 0, z);
 }
 function mic(g: THREE.Object3D) {
   cyl(g, 0.16, 0.03, mat('#3a3e48'), 0, 0, 0.42, true);
@@ -235,7 +246,7 @@ const MAKE: Record<Pose, Make> = {
   },
   sweep(g) {
     const broom = live(g, (o) => {
-      cyl(o, 0.02, 0.95, mat('#c89058'), 0, 0.12, 0, true);
+      cyl(o, 0.02, 0.95, mat('#a97c50', 'wood'), 0, 0.12, 0, true);
       box(o, 0.3, 0.16, 0.09, mat('#f0c860'), 0, 0, 0);
       box(o, 0.32, 0.04, 0.1, mat('#e0505a'), 0, 0.15, 0, false);
     });
@@ -341,22 +352,23 @@ const MAKE: Record<Pose, Make> = {
       const hit = Math.max(0, 1 - Math.min(k, 1 - k) * 7);
       p.arms[1].rotation.set(-1.7 - hit * 0.5, 0, 0.25);
       p.arms[0].rotation.set(-0.4, 0, -0.5);
-      r.position.set(0.38, 0.72 + hit * 0.12, 0.33);
+      r.position.copy(grip(p, 1));
+      r.position.y -= 0.03;
       r.rotation.set(0.5 - hit * 0.5, 0, -0.25);
       p.body.position.y = hit * 0.08;
     };
   },
   lift(g) {
     const bells = [-1, 1].map(() => live(g, (o) => {
-      cyl(o, 0.02, 0.22, mat('#8c94a2'), 0, -0.11, 0, true);
-      for (const y of [-0.13, 0.07]) cyl(o, 0.08, 0.06, mat('#3a3e48'), 0, y, 0);
+      cyl(o, 0.018, 0.24, mat('#8c94a2'), 0, -0.12, 0, true);
+      for (const y of [-0.15, 0.09]) cyl(o, 0.08, 0.06, mat('#3a3e48'), 0, y, 0);
     }));
     return (p, t) => {
       const k = (Math.sin(t * 3) + 1) / 2;
-      bells.forEach((b, i) => { const s = i ? 1 : -1; b.rotation.z = Math.PI / 2; b.position.set(s * 0.42, 0.72 + k * 0.42, 0.12); });
       p.arms[0].rotation.set(0, 0, -(1.5 + k * 1.15));
       p.arms[1].rotation.set(0, 0, 1.5 + k * 1.15);
       p.body.position.y = -(1 - k) * 0.03;
+      bells.forEach((b, i) => { b.rotation.x = Math.PI / 2; b.position.copy(grip(p, i ? 1 : 0)); });
     };
   },
   play(g) {
@@ -368,33 +380,33 @@ const MAKE: Record<Pose, Make> = {
     });
     const line = new THREE.Mesh(new THREE.BoxGeometry(0.012, 1, 0.012), mat('#f4f4f8'));
     g.add(markLive(line));
-    const hand = new THREE.Vector3(0.42, 1.02, 0.1);
     return (p, t) => {
       kite.position.set(0.95 + Math.sin(t * 1.3) * 0.15, 1.85 + Math.sin(t * 2.1) * 0.12, 0.05);
       kite.rotation.z = -0.35 + Math.sin(t * 1.7) * 0.2;
-      line.position.lerpVectors(hand, kite.position, 0.5);
-      line.scale.y = hand.distanceTo(kite.position);
-      line.rotation.z = -Math.atan2(kite.position.x - hand.x, kite.position.y - hand.y);
       const hop = Math.abs(Math.sin(t * 4));
       p.arms[1].rotation.set(0, 0, 2.5);
       p.arms[0].rotation.set(0, 0, -1.6 - hop * 0.8);
       p.legs[0].rotation.x = Math.sin(t * 4) * 0.5;
       p.legs[1].rotation.x = -Math.sin(t * 4) * 0.5;
       p.body.position.y = hop * 0.1;
+      const hand = grip(p, 1);
+      line.position.lerpVectors(hand, kite.position, 0.5);
+      line.scale.y = hand.distanceTo(kite.position);
+      line.rotation.z = -Math.atan2(kite.position.x - hand.x, kite.position.y - hand.y);
     };
   },
   paint(g) {
     const e = new THREE.Group();
     e.position.set(0.72, 0, 0.12);
     e.rotation.y = -0.3;
-    for (const s of [-1, 1]) box(e, 0.04, 1.05, 0.04, mat('#a06a3a'), s * 0.2, 0, 0).rotation.z = s * 0.1;
+    for (const s of [-1, 1]) box(e, 0.04, 1.05, 0.04, mat('#85603c', 'wood'), s * 0.2, 0, 0).rotation.z = s * 0.1;
     box(e, 0.6, 0.48, 0.03, mat('#ffffff'), 0, 0.45, 0.04);
     box(e, 0.54, 0.16, 0.035, mat('#7cc46a'), 0, 0.48, 0.045, false);
     box(e, 0.54, 0.26, 0.035, mat('#9ad4f4'), 0, 0.64, 0.045, false);
     ball(e, 0.06, mat('#ffd23d'), 0.16, 0.8, 0.05);
     cone(e, 0.12, 0.2, mat('#e0505a'), -0.1, 0.68, 0.05);
     g.add(e);
-    const brush = live(g, (o) => { cyl(o, 0.014, 0.24, mat('#c89058'), 0, 0, 0, true); ball(o, 0.03, mat('#5b8def'), 0, 0.25, 0); });
+    const brush = live(g, (o) => { cyl(o, 0.014, 0.24, mat('#a97c50', 'wood'), 0, 0, 0, true); ball(o, 0.03, mat('#5b8def'), 0, 0.25, 0); });
     const pal = live(g, (o) => { cyl(o, 0.15, 0.025, mat('#e8c890'), 0, 0, 0); ['#e0505a', '#5b8def', '#ffd23d', '#5bc08a'].forEach((c, i) => ball(o, 0.03, mat(c), Math.cos(i * 1.5) * 0.09, 0.03, Math.sin(i * 1.5) * 0.09)); });
     pal.position.set(-0.24, 0.46, 0.34);
     pal.rotation.x = 0.35;
@@ -402,7 +414,7 @@ const MAKE: Record<Pose, Make> = {
       const w = Math.sin(t * 4.5);
       p.arms[0].rotation.set(-1.1, 0, 0.1);
       p.arms[1].rotation.set(-0.7, 0, 1.25 + w * 0.18);
-      brush.position.set(0.5, 0.72 + w * 0.08, 0.24);
+      brush.position.copy(grip(p, 1));
       brush.rotation.z = -0.9;
       p.body.rotation.y = 0.35;
     };
@@ -432,7 +444,7 @@ const MAKE: Record<Pose, Make> = {
     const head = live(bot, (o) => { box(o, 0.18, 0.13, 0.14, mat('#f0b43c'), 0, 0, 0); for (const s of [-1, 1]) box(o, 0.035, 0.035, 0.02, SCREEN, s * 0.045, 0.05, 0.07, false); cyl(o, 0.01, 0.07, mat('#8c94a2'), 0, 0.13, 0, true); ball(o, 0.022, mat('#e0505a'), 0, 0.21, 0); });
     head.position.y = 0.23;
     box(g, 0.22, 0.05, 0.16, mat('#d8b070'), 0.24, 0.47, 0.44);
-    const hammer = live(g, (o) => { cyl(o, 0.018, 0.3, mat('#a06a3a'), 0, 0, 0, true); box(o, 0.18, 0.08, 0.08, mat('#6a7080'), 0, 0.28, 0); });
+    const hammer = live(g, (o) => { cyl(o, 0.018, 0.3, mat('#85603c', 'wood'), 0, 0, 0, true); box(o, 0.18, 0.08, 0.08, mat('#6a7080'), 0, 0.28, 0); });
     return (p, t) => {
       const k = Math.pow(Math.abs(Math.sin(t * 3.4)), 0.6);
       hammer.position.set(0.3, 0.6 + k * 0.12, 0.28);
@@ -460,8 +472,8 @@ const MAKE: Record<Pose, Make> = {
   },
   carry(g) {
     const b = live(g, (o) => {
-      box(o, 0.46, 0.2, 0.3, mat('#c89058'), 0, 0, 0);
-      box(o, 0.48, 0.04, 0.32, mat('#a06a3a'), 0, 0.18, 0);
+      box(o, 0.46, 0.2, 0.3, mat('#a97c50', 'wood'), 0, 0, 0);
+      box(o, 0.48, 0.04, 0.32, mat('#85603c', 'wood'), 0, 0.18, 0);
       ['#e04040', '#f0a020', '#60b040', '#f0d040', '#e04040'].forEach((c, i) => ball(o, 0.075, mat(c), -0.15 + (i % 3) * 0.15, 0.24, i < 3 ? 0.06 : -0.07));
       box(o, 0.05, 0.3, 0.05, mat('#e8c890'), 0.17, 0.16, -0.05).rotation.z = -0.2;
     });
@@ -517,8 +529,8 @@ export function makeScene(pose: Pose): Scene {
   const move = MAKE[pose](g);
   const parasol = live(g, (o) => {
     cyl(o, 0.03, 2.0, mat('#d8dce2'), -0.62, 0, -0.32, true);
-    cone(o, 1.05, 0.4, mat('#ff8a5a'), -0.3, 2.05, 0.05);
-    cone(o, 0.5, 0.2, mat('#ffffff'), -0.3, 2.17, 0.05);
+    put(o, UNIT_DOME, mat('#b8623f', 'cloth'), 2.1, 0.4, 2.1, -0.3, 2.05, 0.05);
+    put(o, UNIT_DOME, mat('#efe8da', 'cloth'), 1.1, 0.14, 1.1, -0.3, 2.2, 0.05);
   });
   bake(g);
   return { g, parasol, update: move };

@@ -51,8 +51,22 @@ function snow(): Weather {
   };
 }
 
-function falling(colors: string[], n: number, size: number): Weather {
-  const geo = new THREE.PlaneGeometry(size, size * 0.7);
+/** 끝이 뾰족하고 가운데가 살짝 접힌 잎(꽃잎은 둥글게) */
+function leafShape(size: number, round: boolean): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  const w = size * (round ? 0.42 : 0.3), h = size * 0.55;
+  s.moveTo(0, -h);
+  s.bezierCurveTo(w * 1.3, -h * 0.4, w * 1.2, h * 0.5, 0, h);
+  s.bezierCurveTo(-w * 1.2, h * 0.5, -w * 1.3, -h * 0.4, 0, -h);
+  const g = new THREE.ShapeGeometry(s, 4);
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) p.setZ(i, Math.abs(p.getX(i)) * 0.5);
+  g.computeVertexNormals();
+  return g;
+}
+
+function falling(colors: string[], n: number, size: number, round: boolean): Weather {
+  const geo = leafShape(size, round);
   const mat = new THREE.MeshLambertMaterial({ color: '#ffffff', side: THREE.DoubleSide });
   const m = new THREE.InstancedMesh(geo, mat, n);
   const bits = Array.from({ length: n }, () => ({ x: spread(W), y: Math.random() * 5, z: spread(D), a: Math.random() * 6, v: 0.5 + Math.random() * 0.5 }));
@@ -110,8 +124,8 @@ export function makeWeather(kind: WeatherKind): Weather | null {
   switch (kind) {
     case 'rain': return rain();
     case 'snow': return snow();
-    case 'petal': return falling(['#ffd0de', '#ffe4ec', '#f7b6ca'], 110, 0.17);
-    case 'leaf': return falling(['#e08a3a', '#d0603a', '#e8b040'], 80, 0.22);
+    case 'petal': return falling(['#ffd0de', '#ffe4ec', '#f7b6ca'], 110, 0.13, true);
+    case 'leaf': return falling(['#b8783e', '#a3553a', '#c49c4c'], 80, 0.17, false);
     case 'firefly': return firefly();
     default: return null;
   }
