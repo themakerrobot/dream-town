@@ -12,6 +12,7 @@ import type { WorldEffect } from './WorldView';
 import {
   BULB, HALO, POOL, Person, SCREEN, Town, WINDOW, animateTown, buildTown, disposeTown, makePerson, shapeTexture, skyTexture, tileCenter,
 } from './town3d/build';
+import { Dog, Scene, makeDog, makeScene, poseOf, relax } from './town3d/act';
 import { Birds, makeBirds } from './town3d/birds';
 import { MOODS, rainy } from './town3d/light';
 import { carPos, drive } from './town3d/traffic';
@@ -39,6 +40,8 @@ export interface Town3DProps {
   onPlace?: (p: PlaceId) => void;
   /** 장소 화면 — 이 건물 앞으로 다가가 크게 보여 준다 */
   focus?: PlaceId | null;
+  /** 지금 하고 있는 활동 — 아이가 소품을 들고 그 일을 한다 */
+  act?: string | null;
   /** 활동 결과 연출 */
   effect?: WorldEffect | null;
 }
@@ -66,7 +69,7 @@ const FOLK = [
   { hair: '#5a3a28', style: 1, shirt: '#ff8a7a', pants: '#3a4a6a', scale: 1.2 },
   { hair: '#22222a', style: 0, shirt: '#4ab88a', pants: '#6a5a48', scale: 0.98 },
 ];
-interface Folk { who: Person; row: number; x: number; dir: 1 | -1; speed: number; rest: number }
+interface Folk { who: Person; dog: Dog | null; row: number; x: number; dir: 1 | -1; speed: number; rest: number }
 
 /** 팔다리 흔들기 — swing 은 걸음 각도 */
 function stride(p: Person, swing: number) {
@@ -146,7 +149,7 @@ export default function Town3D(p: Town3DProps) {
   const stage = useRef<{
     renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera;
     sun: THREE.DirectionalLight; hemi: THREE.HemisphereLight; town: Town | null;
-    kid: Person | null; friends: Map<FriendId, Person>; fx: Fx[]; weather: Weather | null; folk: Folk[]; birds: Birds; lantern: THREE.PointLight; cloud: THREE.Sprite; marker: THREE.Group;
+    kid: Person | null; friends: Map<FriendId, Person>; fx: Fx[]; weather: Weather | null; folk: Folk[]; birds: Birds; acting: Scene | null; lantern: THREE.PointLight; cloud: THREE.Sprite; marker: THREE.Group;
   } | null>(null);
   const [ready, setReady] = useState(false);
 
@@ -219,7 +222,7 @@ export default function Town3D(p: Town3DProps) {
     const cloud = new THREE.Sprite(new THREE.SpriteMaterial({ map: shapeTexture('cloud'), transparent: true, depthWrite: false }));
     cloud.visible = false;
     scene.add(cloud);
-    stage.current = { renderer, scene, camera, sun, hemi, town: null, kid: null, friends: new Map(), fx: [], weather: null, folk: [], birds, lantern, cloud, marker };
+    stage.current = { renderer, scene, camera, sun, hemi, town: null, kid: null, friends: new Map(), fx: [], weather: null, folk: [], birds, acting: null, lantern, cloud, marker };
     setReady(true);
     return () => {
       const s = stage.current;
@@ -288,6 +291,7 @@ export default function Town3D(p: Town3DProps) {
       const at = tileCenter(LAYOUT.lots[f.place].stand);
       fp.g.position.set(at.x + 1.05, 0, at.z - 0.85); // 찻길이 아니라 보도 위
       fp.g.rotation.y = -0.5;
+      fp.g.userData.x = fp.g.position.x;
       s.scene.add(fp.g);
       s.friends.set(f.id, fp);
     }
@@ -301,10 +305,22 @@ export default function Town3D(p: Town3DProps) {
     s.folk = FOLK.map((o, i) => {
       const who = makePerson({ ...o, stage: 2, expr: i % 2 ? 'normal' : 'happy' });
       s.scene.add(who.g);
-      return { who, row: i, x: -6 + ((i * 7.3) % 18), dir: i % 2 ? 1 : -1, speed: 0.75 + i * 0.12, rest: 0 };
+      const dog = i % 2 ? null : makeDog(i ? '#f4ece0' : '#c88a4a');
+      if (dog) s.scene.add(dog.g);
+      return { who, dog, row: i, x: -6 + ((i * 7.3) % 18), dir: i % 2 ? 1 : -1, speed: 0.75 + i * 0.12, rest: 0 };
     });
-    return () => { for (const f of s.folk) { s.scene.remove(f.who.g); disposeTown(f.who.g); } s.folk = []; };
+    return () => { for (const f of s.folk) { for (const g of [f.who.g, f.dog?.g]) if (g) { s.scene.remove(g); disposeTown(g); } } s.folk = []; };
   }, [ready]);
+
+  /* 활동 소품 */
+  const pose = p.focus && p.act ? poseOf(p.act) : undefined;
+  useEffect(() => {
+    const s = stage.current;
+    if (!s || !pose) return;
+    const a = s.acting = makeScene(pose);
+    s.scene.add(a.g);
+    return () => { s.scene.remove(a.g); disposeTown(a.g); s.acting = null; };
+  }, [ready, pose]);
 
   /* 비·눈·꽃잎·낙엽·반딧불 */
   const drift: WeatherKind = p.season === '봄' ? 'petal' : p.season === '가을' ? 'leaf' : p.season === '여름' && sky === 'night' ? 'firefly' : 'none';
@@ -432,6 +448,8 @@ export default function Town3D(p: Town3DProps) {
       s.renderer.setPixelRatio(Math.max(1, now * 0.75));
     };
     const calm = reduceMotion();
+    /* 활동할 때는 찻길에서 보도로 한 걸음 물러난다 */
+    let back = 0;
     const v = new THREE.Vector3();
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
@@ -472,24 +490,34 @@ export default function Town3D(p: Town3DProps) {
       const faceTo = walking ? k.face : 0;
       if (s.kid) {
         const g = s.kid.g;
-        g.position.copy(k.pos);
+        back += ((s.acting && !walking ? 0.85 : 0) - back) * (calm || walking ? 1 : Math.min(1, dt * 8));
+        g.position.set(k.pos.x, 0, k.pos.z - back);
         let dr = faceTo - g.rotation.y;
         dr = Math.atan2(Math.sin(dr), Math.cos(dr));
         g.rotation.y += dr * Math.min(1, dt * (walking ? 18 : 8));
         k.walkT += dt * (walking ? 14 : 0);
         const sw = walking ? Math.sin(k.walkT) * 0.7 : 0;
+        relax(s.kid);
         stride(s.kid, sw);
-        s.kid.umbrella.visible = o.rain;
+        s.kid.umbrella.visible = o.rain && !s.acting;
         s.kid.body.position.y = walking ? Math.abs(Math.sin(k.walkT)) * 0.06 : Math.sin(t * 2.2) * 0.012;
+        if (s.acting && !walking) {
+          s.acting.g.position.copy(g.position);
+          s.acting.g.scale.copy(g.scale);
+          s.acting.parasol.visible = o.rain;
+          s.acting.update(s.kid, calm ? 0.6 : t);
+        }
         /* 장소 화면에서 좋은 일이 있으면 폴짝 */
-        if (ph.k === 'inside' && s.fx.length && s.fx[0].sp.material.map === shapeTexture('spark')) s.kid.body.position.y += Math.abs(Math.sin(t * 9)) * 0.12;
+        if (ph.k === 'inside' && !s.acting && s.fx.length && s.fx[0].sp.material.map === shapeTexture('spark')) s.kid.body.position.y += Math.abs(Math.sin(t * 9)) * 0.12;
       }
       s.lantern.position.set(k.pos.x + 0.7, 2.3, k.pos.z + 1.5);
       for (const f of s.friends.values()) {
         f.body.position.y = Math.abs(Math.sin(t * 2 + f.g.position.x)) * 0.03;
         f.umbrella.visible = o.rain;
+        /* 소품 자리를 비켜 준다 */
+        f.g.position.x = f.g.userData.x + (back / 0.85) * 0.45;
         /* 아이가 앞에 오면 손을 흔든다 */
-        const near = Math.hypot(f.g.position.x - k.pos.x, f.g.position.z - k.pos.z) < 1.8;
+        const near = Math.hypot(f.g.position.x - k.pos.x, f.g.position.z - k.pos.z) < 2;
         f.arms[1].rotation.z = near && !o.rain && !calm ? 2.5 + Math.sin(t * 8) * 0.3 : 0;
       }
 
@@ -558,6 +586,12 @@ export default function Town3D(p: Town3DProps) {
         body.position.y = Math.abs(go) * 0.03;
         umbrella.visible = o.rain;
         g.visible = !ff || !(w.z > ff.z + 1 && Math.abs(f.x - ff.x) < 6);
+        if (f.dog) {
+          f.dog.g.visible = g.visible;
+          f.dog.g.position.set(f.x + Math.sin(g.rotation.y) * 0.75, 0.05, w.z + 0.12);
+          f.dog.g.rotation.y = g.rotation.y;
+          f.dog.trot(t, go !== 0);
+        }
       }
       /* 아이 표시 */
       s.marker.visible = !focusPlace;
@@ -566,7 +600,7 @@ export default function Town3D(p: Town3DProps) {
       gem.position.y = (s.kid?.height ?? 1.2) + 0.75 + Math.sin(t * 3) * 0.12;
       gem.rotation.y = t * 2;
       /* 자동차 */
-      drive(town.cars, dt, k.pos);
+      drive(town.cars, dt, k.pos, focusPlace ? 1.7 : undefined);
       for (const car of town.cars) {
         const at = carPos(car);
         /* 길 끝에서는 갑자기 나타나지 않고 서서히 커지고 작아진다 */

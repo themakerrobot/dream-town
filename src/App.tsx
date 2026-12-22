@@ -424,6 +424,7 @@ function Playing({ game, flow, press, setBusy, wake }: {
                 labels={labels} props={props} trophies={trophies} friends={met} rain={game.stress >= 70}
                 at={at} trip={trip} onEnter={onEnter}
                 focus={inside && placeFlow === inside ? inside : null} effect={effect}
+                act={flow.s === 'month' || flow.s === 'result' ? flow.report.act ?? null : null}
                 onPlace={(pl) => { if (flow.s === 'town' || flow.s === 'district') goto(pl); }}
               />
             </Suspense>

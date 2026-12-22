@@ -76,10 +76,14 @@ const prism = (g: THREE.Object3D, w: number, h: number, d: number, m: THREE.Mate
   if (alongZ) mesh.rotation.y = Math.PI / 2;
   return mesh;
 };
-const cyl = (g: THREE.Object3D, r: number, h: number, m: THREE.Material, x: number, y: number, z: number, seg6 = false) =>
+export const cyl = (g: THREE.Object3D, r: number, h: number, m: THREE.Material, x: number, y: number, z: number, seg6 = false) =>
   put(g, seg6 ? UNIT_CYL6 : UNIT_CYL, m, r * 2, h, r * 2, x, y + h / 2, z);
-const ball = (g: THREE.Object3D, r: number, m: THREE.Material, x: number, y: number, z: number, smooth = false) =>
+export const ball = (g: THREE.Object3D, r: number, m: THREE.Material, x: number, y: number, z: number, smooth = false) =>
   put(g, smooth ? UNIT_BALL : UNIT_SPHERE, m, r * 2, r * 2, r * 2, x, y, z);
+
+/** 고깔 — y 는 가운데 높이 */
+export const cone = (g: THREE.Object3D, r: number, h: number, m: THREE.Material, x: number, y: number, z: number) =>
+  put(g, UNIT_CONE8, m, r * 2, h, r * 2, x, y, z);
 
 /** 정면 창문 줄 — 건물 앞면(z = fz) 위에 */
 function windows(g: THREE.Object3D, cx: number, fz: number, width: number, cols: number, rows: number, y0: number, floorH: number, skip?: (c: number, r: number) => boolean) {
@@ -271,6 +275,54 @@ function tree(g: THREE.Object3D, x: number, z: number, season: Season, r: () => 
   g.add(t);
 }
 
+/** 공원 한쪽의 계절 코너 — 소풍 돗자리·수박·호박·눈사람과 장식 나무 */
+function corner(g: THREE.Object3D, season: Season, x: number, z: number) {
+  if (season === '봄') {
+    for (let i = 0; i < 4; i++) for (let k = 0; k < 3; k++) box(g, 0.25, 0.03, 0.25, mat((i + k) % 2 ? '#ffffff' : '#ff8aa0'), x - 0.1 + i * 0.25, 0.08, z - 0.2 + k * 0.25, false);
+    box(g, 0.3, 0.18, 0.2, mat('#c89058'), x + 0.5, 0.11, z - 0.1);
+    box(g, 0.32, 0.04, 0.22, mat('#a06a3a'), x + 0.5, 0.29, z - 0.1);
+    ball(g, 0.07, mat('#e04040'), x + 0.1, 0.17, z + 0.1);
+    ball(g, 0.07, mat('#f0a020'), x + 0.25, 0.17, z + 0.18);
+  } else if (season === '여름') {
+    cyl(g, 0.03, 1.3, mat('#f4f4f8'), x, 0, z, true);
+    cone(g, 0.75, 0.32, mat('#3cb0e0'), x, 1.4, z);
+    cone(g, 0.36, 0.16, mat('#ffffff'), x, 1.5, z);
+    box(g, 0.9, 0.05, 0.4, mat('#ffd23d'), x + 0.35, 0.18, z + 0.2);
+    for (const k of [0, 0.7]) box(g, 0.05, 0.18, 0.36, mat('#8a6238'), x + k, 0, z + 0.2);
+    ball(g, 0.18, mat('#2f8a3e'), x - 0.4, 0.2, z + 0.25, true);
+    cyl(g, 0.13, 0.04, mat('#ff5a5a'), x + 0.2, 0.23, z + 0.2);
+  } else if (season === '가을') {
+    for (const [dx, dz, s] of [[0, 0, 0.24], [0.42, 0.16, 0.17], [0.2, 0.38, 0.13]]) {
+      ball(g, s, mat('#f08a2a'), x + dx, s * 0.8, z + dz, true).scale.y = s * 1.55;
+      box(g, 0.05, 0.1, 0.05, mat('#4a7a3a'), x + dx, s * 1.5, z + dz);
+    }
+    box(g, 0.6, 0.36, 0.4, mat('#e0bc5a'), x - 0.45, 0.04, z - 0.15);
+    box(g, 0.05, 0.38, 0.42, mat('#a8803a'), x - 0.45, 0.035, z - 0.15, false);
+  } else {
+    /* 눈사람 */
+    const w = mat('#ffffff'), ink = mat('#2a2230');
+    ball(g, 0.3, w, x + 0.55, 0.3, z + 0.2, true);
+    ball(g, 0.21, w, x + 0.55, 0.7, z + 0.2, true);
+    const nose = cone(g, 0.04, 0.18, mat('#f08a2a'), x + 0.55, 0.7, z + 0.45);
+    nose.rotation.x = Math.PI / 2;
+    for (const s of [-1, 1]) { box(g, 0.04, 0.05, 0.03, ink, x + 0.55 + s * 0.07, 0.74, z + 0.39, false); box(g, 0.34, 0.03, 0.03, mat('#6a4a30'), x + 0.55 + s * 0.4, 0.45, z + 0.2).rotation.z = s * 0.5; }
+    box(g, 0.4, 0.08, 0.36, mat('#e0483c'), x + 0.55, 0.52, z + 0.2);
+    cyl(g, 0.2, 0.03, ink, x + 0.55, 0.88, z + 0.2);
+    cyl(g, 0.13, 0.18, ink, x + 0.55, 0.9, z + 0.2);
+    /* 장식 나무 — 전구는 밤에 빛난다 */
+    cyl(g, 0.1, 0.3, mat('#7a5232'), x - 0.35, 0, z - 0.2, true);
+    [[0.62, 0.8, 0.6], [0.48, 0.66, 1.05], [0.32, 0.54, 1.45]].forEach(([rr, h, y], i) => {
+      cone(g, rr, h, mat('#2f7a48'), x - 0.35, y, z - 0.2);
+      for (let k = 0; k < 7; k++) {
+        const a = (k / 7) * Math.PI * 2 + i;
+        ball(g, 0.05, k % 2 ? BULB : mat(['#e0505a', '#ffd23d', '#5b8def'][(k + i) % 3]), x - 0.35 + Math.cos(a) * rr * 0.86, y - h * 0.38, z - 0.2 + Math.sin(a) * rr * 0.86);
+      }
+    });
+    ball(g, 0.11, BULB, x - 0.35, 1.78, z - 0.2);
+    for (const [dx, c] of [[-0.75, '#e0505a'], [0.02, '#5b8def']] as const) { box(g, 0.22, 0.18, 0.2, mat(c), x + dx, 0.02, z + 0.3); box(g, 0.05, 0.19, 0.21, mat('#ffd23d'), x + dx, 0.02, z + 0.3, false); }
+  }
+}
+
 /** 분수 물방울 수 */
 const JET = 36;
 const JET_AT = new THREE.Matrix4();
@@ -432,7 +484,8 @@ const BUILD: Record<PlaceId, (g: THREE.Group, s: Spot, season: Season, r: () => 
     tree(g, cx - 2.2, cz - 1.4, season, r, 1.25);
     tree(g, cx + 2.2, cz - 1.5, season, r, 1.15);
     tree(g, cx + 0.8, cz - 1.7, season, r, 1.0);
-    tree(g, cx - 2.3, cz + 1.2, season, r, 0.9);
+    if (season !== '겨울') tree(g, cx - 2.3, cz + 1.2, season, r, 0.9);
+    corner(g, season, cx - 1.75, cz + 1.25);
   },
   market(g, { cx, fz }, _s, r) {
     const cols = ['#e0505a', '#f0b43c', '#4aa8c9'];

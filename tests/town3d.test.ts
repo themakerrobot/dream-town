@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
+import { PLACES } from '../src/data';
+import { poseOf } from '../src/town3d/act';
 import { bake, markFlat, markLive, markShared } from '../src/town3d/bake';
 import { Lane, carPos, drive } from '../src/town3d/traffic';
 
@@ -88,5 +90,22 @@ describe('자동차', () => {
       for (let i = 0; i < 30; i++) drive([c], 1 / 30, far);
       expect(c.at).toBeGreaterThan(held);
     }
+  });
+});
+
+describe('장소 화면의 자동차', () => {
+  it('옆 차선 차도 아이 앞에 서지 않고 멀찍이 기다린다', () => {
+    const c: Lane = { axis: 'x', lane: 1, dir: 1, min: -10, max: 10, speed: 3, at: 0, length: 1 };
+    for (let i = 0; i < 300; i++) drive([c], 1 / 30, { x: 0, z: 0 }, 1.7);
+    expect(carPos(c)).toBeLessThan(-1.5);
+    for (let i = 0; i < 60; i++) drive([c], 1 / 30, { x: 0, z: 0 });
+    expect(carPos(c)).toBeGreaterThan(0);
+  });
+});
+
+describe('활동 연기', () => {
+  it('모든 활동에 몸짓이 있다', () => {
+    const ids = PLACES.flatMap((p) => p.stages.flatMap((st) => st.acts.map((a) => a.id)));
+    expect(ids.filter((id) => !poseOf(id))).toEqual([]);
   });
 });
